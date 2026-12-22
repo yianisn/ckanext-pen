@@ -47,6 +47,7 @@ oauth = OAuth()
 bp = Blueprint("pen", __name__)
 ckey = ConfigKey("ckanext.pen")
 callback_route_configured = False
+logged_out_route_configured = False
 
 @bp.before_app_request
 def init_oauth():
@@ -87,6 +88,12 @@ class PenPlugin(plugins.SingletonPlugin):
             "/pen/callback"
         ).set_description(
             "client callback endpoint path on this ckan"
+        )
+        declaration.declare(
+            idp.logged_out,
+            "/pen/logged_out"
+        ).set_description(
+            "client logged out callback endpoint path on this ckan"
         )
         declaration.declare(
             idp.claim_source,
@@ -142,6 +149,7 @@ class PenPlugin(plugins.SingletonPlugin):
 
     def configure(self, config):
         global callback_route_configured
+        global logged_out_route_configured
         self.config = config
 
         if not callback_route_configured:
@@ -164,7 +172,16 @@ class PenPlugin(plugins.SingletonPlugin):
                     self.config["ckan.auth.route_after_login"]
                 ))
             callback_route_configured = True
-    
+        if not logged_out_route_configured:
+            @bp.route(config[ckey.idp.logged_out])
+            @trace_dump
+            @autocommit
+            def logged_out():
+                oauth.create_client("idp").validate_logout_response()
+                flask_login.logout_user()
+                return toolkit.redirect_to(toolkit.url_for("user.logged_out_page"))
+            logged_out_route_configured = True
+
     plugins.implements(plugins.IAuthenticator)
 
     def identify_user(self, user_id: str | None = None):
@@ -193,8 +210,11 @@ class PenPlugin(plugins.SingletonPlugin):
         return oauth.create_client("idp").authorize_redirect(next)
     
     def logout(self):
-        session.pop(ckey.idp.token, None)
         session.pop(ckey.idp.userinfo, None)
+        token=session.pop(ckey.idp.token, None)
+        id_token = token.get('id_token')
+        next = toolkit.url_for("pen.logged_out", _external=True)
+        return oauth.create_client("idp").logout_redirect(next, id_token)
 
     def abort(self, *args, **kwargs):
         return args
