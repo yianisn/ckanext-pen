@@ -48,6 +48,7 @@ bp = Blueprint("pen", __name__)
 ckey = ConfigKey("ckanext.pen")
 callback_route_configured = False
 logged_out_route_configured = False
+sso_route_configured = False
 
 @bp.before_app_request
 def init_oauth():
@@ -144,12 +145,27 @@ class PenPlugin(plugins.SingletonPlugin):
             User will leave to that group automatically if user does not
             have that group name in authenticated groups claim.'''
         )
+        declaration.declare(
+            idp.replace_ckan_internal_login,
+            "True"
+        ).set_description(
+            '''Boolean value.
+            True: The login is performed exclusively with SSO (default)
+            False: The login functions normally. A separate endpoint for SSO is exposed'''
+        )
+        declaration.declare(
+            idp.sso_endpoint,
+            "/pen/sso"
+        ).set_description(
+            "The SSO endpoint on this ckan used when the internal login is not replaced"
+        )
 
     plugins.implements(plugins.IConfigurable)
 
     def configure(self, config):
         global callback_route_configured
         global logged_out_route_configured
+        global sso_route_configured
         self.config = config
 
         if not callback_route_configured:
@@ -182,6 +198,16 @@ class PenPlugin(plugins.SingletonPlugin):
                 return toolkit.redirect_to(toolkit.url_for("user.logged_out_page"))
             logged_out_route_configured = True
 
+        if config[ckey.idp.replace_ckan_internal_login] != "True" and not sso_route_configured:
+            @bp.route(config[ckey.idp.sso_endpoint])
+            @trace_dump
+            @autocommit
+            def sso():
+                session["came_from"] = request.args.get("came_from")
+                next = toolkit.url_for(self.config[ckey.idp.callback], _external=True)
+                return oauth.create_client("idp").authorize_redirect(next)
+            sso_route_configured = True
+
     plugins.implements(plugins.IAuthenticator)
 
     def identify_user(self, user_id: str | None = None):
@@ -205,16 +231,22 @@ class PenPlugin(plugins.SingletonPlugin):
 
     @trace_dump
     def login(self):
-        session["came_from"] = request.args.get("came_from")
-        next = toolkit.url_for("pen.callback", _external=True)
-        return oauth.create_client("idp").authorize_redirect(next)
-    
+        if self.config[ckey.idp.replace_ckan_internal_login] == "True":
+            session["came_from"] = request.args.get("came_from")
+            next = toolkit.url_for("pen.callback", _external=True)
+            return oauth.create_client("idp").authorize_redirect(next)
+        else:
+            pass
+
     def logout(self):
         session.pop(ckey.idp.userinfo, None)
         token=session.pop(ckey.idp.token, None)
-        id_token = token.get('id_token')
-        next = toolkit.url_for("pen.logged_out", _external=True)
-        return oauth.create_client("idp").logout_redirect(next, id_token)
+        if token:
+            id_token = token.get('id_token')
+            next = toolkit.url_for("pen.logged_out", _external=True)
+            return oauth.create_client("idp").logout_redirect(next, id_token)
+        else:
+            pass
 
     def abort(self, *args, **kwargs):
         return args
