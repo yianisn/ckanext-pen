@@ -39,7 +39,7 @@ def autocommit(func):
 class ConfigKey(str):
     def __getattr__(self, name: str):
         return ConfigKey(f"{self}.{name}")
-    
+
     def __call__(self):
         return str(self)
 
@@ -117,7 +117,7 @@ class PenPlugin(plugins.SingletonPlugin):
             "groups"
         ).set_description(
             '''claim name for group names.
-            
+
             https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main/#request-an-id-token-that-contains-the-groups-claim
             https://learn.microsoft.com/en-us/security/zero-trust/develop/configure-tokens-group-claims-app-roles
             '''
@@ -133,8 +133,8 @@ class PenPlugin(plugins.SingletonPlugin):
             idp.autoungroup,
             ".*"
         ).set_description(
-            '''Pattern for group name. 
-            User will leave to that group automatically if user does not 
+            '''Pattern for group name.
+            User will leave to that group automatically if user does not
             have that group name in authenticated groups claim.'''
         )
 
@@ -198,13 +198,13 @@ class PenPlugin(plugins.SingletonPlugin):
 
     def abort(self, *args, **kwargs):
         return args
-        
+
     def authenticate(self, identity):
         # This method is for default login flow where identity contains username and password
         pass
 
     plugins.implements(plugins.IBlueprint)
-    
+
     def get_blueprint(self):
         config = self.config
         oauth.register(
@@ -223,7 +223,7 @@ class PenPlugin(plugins.SingletonPlugin):
             return
         name_claim = self.config[ckey.idp.name_claim]
         return model.User.by_name(self._claims[name_claim])
-    
+
     @property
     def _claims(self):
         claim_source = self.config[ckey.idp.claim_source]
@@ -236,7 +236,7 @@ class PenPlugin(plugins.SingletonPlugin):
             return session[ckey.idp.userinfo]
         else:
             return {}
-    
+
     def _claims_sync(self):
         claims = self._claims
         userobj = self._userobj()
@@ -252,7 +252,7 @@ class PenPlugin(plugins.SingletonPlugin):
             userobj = model.User(**args)
             model.Session.add(userobj)
             model.Session.flush() # assign .id
-    
+
         autogroup = self.config[ckey.idp.autogroup]
         if autogroup:
             for g in self._claim_groups:
@@ -273,7 +273,7 @@ class PenPlugin(plugins.SingletonPlugin):
                             group=group,
                         )
                         model.Session.add(member)
-        
+
         autoungroup = self.config[ckey.idp.autoungroup]
         if autoungroup:
             for group in userobj.get_groups():
@@ -296,15 +296,15 @@ class PenPlugin(plugins.SingletonPlugin):
         if groups_claim not in claims:
             log.warn("claim does not have groups claim.")
             return []
-        
+
         groups = claims[groups_claim]
         if not isinstance(groups, (tuple,list)):
             log.warn("group claim must be list of string")
             return []
-        
+
         for g in groups:
             if not isinstance(g, str):
                 log.warn("groups claim must be list of string")
                 return []
-        
+
         return groups
